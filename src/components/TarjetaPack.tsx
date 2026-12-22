@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
 import { soles } from '@/lib/formato';
 import type { Pack } from '@/lib/tipos';
 import { useCarrito } from './Carrito';
+import { ShoppingBag } from 'lucide-react';
+import { useAvisos } from './Avisos';
 
 /** El pack se vende completo: hay stock si cada componente alcanza para su cantidad. */
 export function packEnStock(p: Pack): boolean {
@@ -13,48 +14,35 @@ export function packEnStock(p: Pack): boolean {
 
 export default function TarjetaPack({ pack }: { pack: Pack }) {
   const { agregar } = useCarrito();
-  const [agregado, setAgregado] = useState(false);
+  const { avisar } = useAvisos();
   const foto = pack.imagenes.find((i) => i.es_principal) ?? pack.imagenes[0];
   const hay = packEnStock(pack);
   const ahorro = pack.precio_regular > pack.precio_final;
 
   return (
-    <article className={`tarjeta pack${hay ? '' : ' agotado'}`}>
-      <div className="foto">
-        {foto ? <img src={foto.url_medium || foto.url_thumb} alt={pack.nombre} loading="lazy" /> : <span className="sin-foto">Sin foto</span>}
-        {ahorro ? <span className="etiqueta">Oferta</span> : null}
-        {!hay ? <span className="etiqueta gris">Agotado</span> : null}
-      </div>
-      <div className="info">
+    <article className={`pack-card${hay ? '' : ' agotado'}`}>
+      {foto ? <img className="pack-fondo" src={foto.url_medium || foto.url_thumb} alt="" loading="lazy" /> : null}
+      {!hay ? <span className="etiqueta gris">Agotado</span> : ahorro ? <span className="etiqueta">Oferta</span> : null}
+      <div className="pack-contenido">
         <h3>{pack.nombre}</h3>
-        {pack.descripcion ? <small>{pack.descripcion}</small> : null}
-        <ul className="componentes">
-          {pack.componentes.map((c) => (
-            <li key={c.producto_variante_id}>
-              {c.cantidad} × {c.producto_nombre}
-              {[c.talla, c.color].filter(Boolean).length ? ` (${[c.talla, c.color].filter(Boolean).join(' · ')})` : ''}
-            </li>
-          ))}
-        </ul>
-        <p className="precio">
-          <strong>{soles(pack.precio_final)}</strong>
-          {ahorro ? <s>{soles(pack.precio_regular)}</s> : null}
-        </p>
-        <button
-          className="boton"
-          disabled={!hay}
-          onClick={() => {
-            agregar({ id: pack.id, tipo: 'PACK', slug: pack.slug, nombre: pack.nombre, detalle: 'Pack', precio: Number(pack.precio_final), imagen: foto?.url_thumb ?? null });
-            setAgregado(true);
-          }}
-        >
-          {hay ? 'Agregar pack' : 'Agotado'}
-        </button>
-        {agregado ? (
-          <p className="ok" role="status">
-            Agregado. <Link href="/carrito">Ver carrito</Link>
+        <p className="pack-desc">{pack.descripcion || `${pack.componentes.length} productos`}</p>
+        <div className="pack-pie">
+          <p className="precio">
+            <strong>{soles(pack.precio_final)}</strong>
+            {ahorro ? <s>{soles(pack.precio_regular)}</s> : null}
           </p>
-        ) : null}
+          <button
+            className="boton"
+            disabled={!hay}
+            onClick={() => {
+              agregar({ id: pack.id, tipo: 'PACK', slug: pack.slug, nombre: pack.nombre, detalle: 'Pack', precio: Number(pack.precio_final), imagen: foto?.url_thumb ?? null });
+              avisar(`${pack.nombre} agregado al carrito.`, { texto: 'Ver carrito', href: '/carrito' });
+            }}
+          >
+            <ShoppingBag size={16} aria-hidden />
+            {hay ? 'Agregar' : 'Agotado'}
+          </button>
+        </div>
       </div>
     </article>
   );

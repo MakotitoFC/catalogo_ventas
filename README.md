@@ -40,6 +40,6 @@ el dominio de Vercel a "Dominios permitidos".
 
 ## Pendiente
 
-- **Antes de publicar el enlace**: Cloudflare Turnstile. El backend lo exige en consulta de documento y en crear pedido solo si tiene `TURNSTILE_SECRET_KEY`; hoy la tienda no manda token, así que con esa clave activa fallarían ambos. El BFF ya reenvía `turnstile_token`; falta el widget en el carrito, crear la clave en Cloudflare para el dominio de Vercel y que el dev backend ponga la clave secreta.
+- **Turnstile (Cloudflare)**: el widget ya está en el carrito (`src/components/Turnstile.tsx`). Es invisible y solo muestra un desafío si hace falta; pide un token nuevo antes de cada consulta de documento y de cada pedido, y el BFF lo reenvía como `X-Turnstile-Token`. Se activa poniendo `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (clave pública del sitio) y volviendo a desplegar. Orden para activarlo: 1) crear el widget en Cloudflare (Turnstile → Add widget) con el dominio de Vercel; 2) cargar la clave del sitio en Vercel y desplegar; 3) recién entonces el dev del backend pone `TURNSTILE_SECRET_KEY`. Si el backend la activa antes de que el sitio mande token, la consulta de documento y los pedidos fallan. Para probar en local hay claves de prueba de Cloudflare: sitio `1x00000000000000000000BB` (invisible, siempre pasa) y secreta `1x0000000000000000000000000000000AA`.
 - Varias sedes/tiendas: hoy un despliegue = un `CATALOG_SLUG`.
 - Los filtros se aplican con el botón "Filtrar" (sin recargar automático). Los packs se agregan al carrito completos; no tienen página propia.

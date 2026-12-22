@@ -33,12 +33,18 @@ export async function llamar<T>(ruta: string, o: OpcionesLlamada = {}): Promise<
   if (origen) cabeceras['Origin'] = origen;
   if (o.cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
   for (const [k, v] of Object.entries(o.cabeceras ?? {})) if (v) cabeceras[k] = v;
-  const res = await fetch(url, {
-    method: o.metodo ?? 'GET',
-    headers: cabeceras,
-    body: o.cuerpo === undefined ? undefined : JSON.stringify(o.cuerpo),
-    ...(o.revalidar && o.revalidar > 0 ? { next: { revalidate: o.revalidar } } : { cache: 'no-store' as const }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: o.metodo ?? 'GET',
+      headers: cabeceras,
+      body: o.cuerpo === undefined ? undefined : JSON.stringify(o.cuerpo),
+      ...(o.revalidar && o.revalidar > 0 ? { next: { revalidate: o.revalidar } } : { cache: 'no-store' as const }),
+    });
+  } catch {
+    // El servidor no responde (apagado o sin red): se avisa con un error controlado, no con un "fetch failed" suelto.
+    throw new ErrorBackend(503, 'No hay conexión con el servidor.');
+  }
   if (!res.ok) {
     let mensaje = '';
     try {

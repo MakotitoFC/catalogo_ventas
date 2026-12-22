@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import BarraTitulo from '@/components/BarraTitulo';
 import { notFound } from 'next/navigation';
 import Ficha from '@/components/Ficha';
 import { ErrorBackend, obtenerProducto } from '@/lib/backend';
@@ -7,11 +7,12 @@ import type { DetalleProducto } from '@/lib/tipos';
 
 type Params = Promise<{ slug: string }>;
 
-async function cargar(slug: string): Promise<DetalleProducto> {
+/** `null` si el producto no existe; lanza si el servidor falla. */
+async function cargar(slug: string): Promise<DetalleProducto | null> {
   try {
     return await obtenerProducto(slug);
   } catch (e) {
-    if (e instanceof ErrorBackend && e.estado === 404) notFound();
+    if (e instanceof ErrorBackend && e.estado === 404) return null;
     throw e;
   }
 }
@@ -33,10 +34,21 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 export default async function PaginaProducto({ params }: { params: Params }) {
   const { slug } = await params;
-  const producto = await cargar(slug);
+  let encontrado: DetalleProducto | null;
+  try {
+    encontrado = await cargar(slug);
+  } catch {
+    return (
+      <>
+        <BarraTitulo titulo="Producto" />
+        <p className="error">No pudimos cargar el producto. Inténtalo de nuevo en unos minutos.</p>
+      </>
+    );
+  }
+  if (!encontrado) notFound();
+  const producto = encontrado;
   return (
     <>
-      <p className="migas"><Link href="/">← Volver al catálogo</Link></p>
       <Ficha producto={producto} />
     </>
   );

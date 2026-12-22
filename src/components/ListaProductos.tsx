@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import TarjetaProducto from './TarjetaProducto';
 import type { PaginaProductos, TarjetaProducto as Tarjeta } from '@/lib/tipos';
 
@@ -41,7 +42,7 @@ export default function ListaProductos({ inicial, consulta }: { inicial: PaginaP
       {cursor ? (
         <div className="centro">
           <button className="boton secundario" onClick={verMas} disabled={cargando}>
-            {cargando ? 'Cargando…' : 'Ver más'}
+            {cargando ? <><Loader2 size={16} className="girar" aria-hidden /> Cargando…</> : 'Ver más'}
           </button>
         </div>
       ) : null}

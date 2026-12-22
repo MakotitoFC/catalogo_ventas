@@ -3,8 +3,13 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useCarrito } from '@/components/Carrito';
+import { useTurnstile } from '@/components/Turnstile';
 import { soles } from '@/lib/formato';
 import type { DatosCliente, PedidoCreado } from '@/lib/tipos';
+import BarraTitulo from '@/components/BarraTitulo';
+import { useAvisos } from '@/components/Avisos';
+import { Send, Trash2 } from 'lucide-react';
+import { Cantidad, Casilla, Desplegable } from '@/components/ui';
 
 type Enviado = PedidoCreado['pedido'];
 
@@ -27,6 +32,7 @@ async function pedirJson<T>(url: string, cuerpo: unknown, cabeceras: Record<stri
 
 export default function PaginaCarrito() {
   const { items, total, listo, cambiarCantidad, quitar, vaciar } = useCarrito();
+  const { contenedor: contenedorTurnstile, pedirToken } = useTurnstile();
   const [tipoDoc, setTipoDoc] = useState('1');
   const [numDoc, setNumDoc] = useState('');
   const [nombre, setNombre] = useState('');
@@ -39,14 +45,28 @@ export default function PaginaCarrito() {
   const [verif, setVerif] = useState<Verificacion>('pendiente');
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
+  const { avisar } = useAvisos();
+  const setAviso = (m: string | null) => { if (m) avisar(m); };
   const [enviado, setEnviado] = useState<Enviado | null>(null);
+  const [paso, setPaso] = useState<'carrito' | 'datos'>('carrito');
   // Una clave por intento de compra: si el cliente toca "Enviar" dos veces, el sistema crea un solo pedido.
   const clave = useRef<string>(crypto.randomUUID());
 
   const doc = DOCUMENTOS.find((d) => d.v === tipoDoc)!;
   const completo = numDoc.length >= doc.min && numDoc.length <= doc.max;
   const consultado = useRef<string>('');
+  // Lo que se rellenó solo con la consulta del documento: si el número cambia, eso se borra (lo que la persona escribió a mano se queda).
+  const rellenado = useRef<{ nombre: string; direccion: string; telefono: string; email: string } | null>(null);
+
+  function limpiarRellenado() {
+    const r = rellenado.current;
+    if (!r) return;
+    setNombre('');
+    setDireccion((v) => (v === r.direccion ? '' : v));
+    setTelefono((v) => (v === r.telefono ? '' : v));
+    setEmail((v) => (v === r.email ? '' : v));
+    rellenado.current = null;
+  }
 
   async function buscarDocumento() {
     const n = numDoc.trim();
@@ -55,13 +75,15 @@ export default function PaginaCarrito() {
     setAviso(null);
     setVerif('buscando');
     try {
-      const d = await pedirJson<DatosCliente>('/api/consulta-documento', { tipo_documento: tipoDoc, numero_documento: n });
+      const token = await pedirToken(); // Turnstile: un token nuevo por consulta
+      const d = await pedirJson<DatosCliente>('/api/consulta-documento', { tipo_documento: tipoDoc, numero_documento: n, turnstile_token: token });
       if (consultado.current !== `${tipoDoc}:${n}`) return; // se cambió el número mientras se buscaba
       if (d.nombres_completo && d.fuente !== 'MANUAL') {
         setNombre(d.nombres_completo);
         if (d.direccion) setDireccion(d.direccion);
         if (d.telefono) setTelefono(d.telefono);
         if (d.email) setEmail(d.email);
+        rellenado.current = { nombre: d.nombres_completo, direccion: d.direccion ?? '', telefono: d.telefono ?? '', email: d.email ?? '' };
         setVerif('encontrado');
         setAviso(d.cliente_recurrente ? '¡Qué bueno verte de nuevo! Completamos tus datos.' : 'Datos encontrados. Completa lo que falte.');
       } else {
@@ -88,6 +110,7 @@ export default function PaginaCarrito() {
 
   function cambiarNumero(valor: string) {
     const limpio = doc.soloDigitos ? valor.replace(/\D/g, '') : valor.replace(/[^A-Za-z0-9]/g, '');
+    if (limpio !== numDoc) limpiarRellenado();
     setNumDoc(limpio.slice(0, doc.max));
     consultado.current = '';
     setVerif('pendiente');
@@ -96,6 +119,7 @@ export default function PaginaCarrito() {
   }
 
   function cambiarTipo(v: string) {
+    limpiarRellenado();
     setTipoDoc(v);
     setNumDoc('');
     consultado.current = '';
@@ -117,9 +141,11 @@ export default function PaginaCarrito() {
     if (telefono.replace(/\D/g, '').length < 9) return setError('Escribe un teléfono de 9 dígitos.');
     setEnviando(true);
     try {
+      const token = await pedirToken(); // Turnstile: un token nuevo por pedido
       const r = await pedirJson<PedidoCreado>(
         '/api/pedidos',
         {
+          turnstile_token: token,
           tipo_documento: tipoDoc,
           numero_documento: numDoc.trim(),
           nombres_completo: nombre.trim(),
@@ -172,38 +198,45 @@ export default function PaginaCarrito() {
   }
 
   return (
-    <div className="carrito">
-      <section>
-        <h1>Tu carrito</h1>
+    <>
+      <BarraTitulo titulo={paso === 'carrito' ? 'Mi carrito' : 'Tus datos'} alVolver={paso === 'datos' ? () => setPaso('carrito') : undefined} />
+      <div className="paso-carrito" hidden={paso !== 'carrito'}>
         <ul className="lineas">
           {items.map((i) => (
             <li key={i.id}>
-              {i.imagen ? <img src={i.imagen} alt="" /> : <span className="sin-foto" />}
-              <div className="linea-datos">
-                <Link href={i.tipo === 'PACK' ? '/#packs' : `/producto/${encodeURIComponent(i.slug)}`}>{i.nombre}</Link>
-                {i.detalle ? <small>{i.detalle}</small> : null}
-                <small>{soles(i.precio)} c/u</small>
+              <div className="linea-arriba">
+                {i.imagen ? <img src={i.imagen} alt="" /> : <span className="sin-foto" />}
+                <div className="linea-datos">
+                  <Link href={i.tipo === 'PACK' ? '/#packs' : `/producto/${encodeURIComponent(i.slug)}`}>{i.nombre}</Link>
+                  {i.detalle ? <small>{i.detalle}</small> : null}
+                  <strong className="linea-total">{soles(i.precio * i.cantidad)}</strong>
+                </div>
               </div>
-              <input type="number" min={1} max={99} value={i.cantidad} aria-label={`Cantidad de ${i.nombre}`} onChange={(e) => cambiarCantidad(i.id, Number(e.target.value) || 1)} />
-              <strong>{soles(i.precio * i.cantidad)}</strong>
-              <button className="enlace" onClick={() => quitar(i.id)} aria-label={`Quitar ${i.nombre}`}>Quitar</button>
+              <div className="linea-abajo">
+                <small>{soles(i.precio)} c/u</small>
+                <div className="linea-acciones">
+                  <button className="quitar" onClick={() => quitar(i.id)} aria-label={`Quitar ${i.nombre}`}><Trash2 size={17} aria-hidden /></button>
+                  <Cantidad etiqueta={`Cantidad de ${i.nombre}`} valor={i.cantidad} onChange={(n) => cambiarCantidad(i.id, n)} />
+                </div>
+              </div>
             </li>
           ))}
         </ul>
-        <p className="total">Subtotal estimado: <strong>{soles(total)}</strong></p>
-        <p className="nota">El total final, con promociones y envío, lo confirmamos al recibir tu pedido.</p>
-      </section>
+        <section className="resumen" aria-label="Resumen del pedido">
+          <h2>Resumen del pedido</h2>
+          <div><span>Subtotal</span><strong>{soles(total)}</strong></div>
+          <div><span>Envío</span><span>Se confirma al recibir tu pedido</span></div>
+          <div className="total"><span>Total estimado</span><strong>{soles(total)}</strong></div>
+          <p className="nota">El total final, con promociones y envío, lo confirmamos al recibir tu pedido.</p>
+          <button type="button" className="boton grande" onClick={() => { setPaso('datos'); window.scrollTo({ top: 0 }); }}>Continuar</button>
+        </section>
+      </div>
 
-      <form onSubmit={enviar} className="formulario">
-        <h2>Tus datos</h2>
+      <form onSubmit={enviar} className="formulario" hidden={paso !== 'datos'}>
         <div className="fila">
           <label className="campo corto">
             Documento
-            <select value={tipoDoc} onChange={(e) => cambiarTipo(e.target.value)}>
-              {DOCUMENTOS.map((d) => (
-                <option key={d.v} value={d.v}>{d.t}</option>
-              ))}
-            </select>
+            <Desplegable titulo="Documento" valor={tipoDoc} opciones={DOCUMENTOS.map((d) => ({ id: d.v, label: d.t }))} onChange={(v) => v && cambiarTipo(v)} />
           </label>
           <label className="campo">
             Número
@@ -214,7 +247,6 @@ export default function PaginaCarrito() {
           ) : null}
         </div>
         {verif === 'buscando' ? <p className="nota" role="status">Verificando tu documento…</p> : null}
-        {aviso ? <p className="ok" role="status">{aviso}</p> : null}
         <label className="campo">
           Nombre completo
           {/* Si el sistema ya conoce a la persona, el nombre viene de su documento y no se edita. */}
@@ -230,8 +262,8 @@ export default function PaginaCarrito() {
         </label>
         <fieldset className="entrega">
           <legend>¿Cómo lo recibes?</legend>
-          <label><input type="radio" checked={entrega === 'DELIVERY'} onChange={() => setEntrega('DELIVERY')} /> Delivery</label>
-          <label><input type="radio" checked={entrega === 'RECOJO_TIENDA'} onChange={() => setEntrega('RECOJO_TIENDA')} /> Recojo en tienda</label>
+          <Casilla tipo="radio" name="entrega" checked={entrega === 'DELIVERY'} onChange={() => setEntrega('DELIVERY')}>Delivery</Casilla>
+          <Casilla tipo="radio" name="entrega" checked={entrega === 'RECOJO_TIENDA'} onChange={() => setEntrega('RECOJO_TIENDA')}>Recojo en tienda</Casilla>
         </fieldset>
         {entrega === 'DELIVERY' ? (
           <>
@@ -249,9 +281,11 @@ export default function PaginaCarrito() {
           Comentario (opcional)
           <textarea rows={2} value={nota} onChange={(e) => setNota(e.target.value)} />
         </label>
+        {/* Verificación de Cloudflare: invisible; solo aparece si hay que resolver un desafío. */}
+        <div ref={contenedorTurnstile} />
         {error ? <p className="error" role="alert">{error}</p> : null}
-        <button className="boton" type="submit" disabled={enviando || verif === 'buscando'}>{enviando ? 'Enviando…' : 'Enviar pedido'}</button>
+        <button className="boton grande" type="submit" disabled={enviando || verif === 'buscando'}><Send size={18} aria-hidden />{enviando ? 'Enviando…' : 'Enviar pedido'}</button>
       </form>
-    </div>
+    </>
   );
 }
